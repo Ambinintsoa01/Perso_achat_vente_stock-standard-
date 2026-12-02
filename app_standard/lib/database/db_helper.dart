@@ -29,9 +29,16 @@ class DbHelper {
   }
 
   @visibleForTesting
-  Future<void> populateTestDb(Database db, {bool openDefaultJournal = true}) async {
+  Future<void> populateTestDb(
+    Database db, {
+    bool openDefaultJournal = true,
+    bool seedPrestations = false,
+  }) async {
     await _createDB(db, 1);
     await _ensureTablesExist(db);
+    if (seedPrestations) {
+      await seedDefaultPrestationsIfEmpty(db);
+    }
 
     if (openDefaultJournal) {
       final date = DateTime.now().toIso8601String().substring(0, 10);
@@ -78,8 +85,156 @@ class DbHelper {
       onCreate: _createDB,
       onOpen: (db) async {
         await _ensureTablesExist(db);
+        await seedDefaultPrestationsIfEmpty(db);
       },
     );
+  }
+
+  /// Seed initial des prestations (Catégories & Articles de coiffure) si aucune catégorie n'existe.
+  Future<void> seedDefaultPrestationsIfEmpty(Database db) async {
+    await db.rawInsert('''
+      INSERT OR IGNORE INTO unite_mesure (code, nom) VALUES
+      ('PREST', 'Prestation')
+    ''');
+
+    final catCountRes = await db.rawQuery('SELECT COUNT(*) as cnt FROM categorie');
+    final catCount = (catCountRes.first['cnt'] as num?)?.toInt() ?? 0;
+    if (catCount > 0) return;
+
+    final idCoupe = await db.insert('categorie', {
+      'code': 'COUPE',
+      'nom': 'Coupe',
+      'description': 'Prestations de coupe de cheveux',
+      'actif': 1,
+    });
+    final idCoupeBarbe = await db.insert('categorie', {
+      'code': 'COUPE_BARBE',
+      'nom': 'Coupe + Barbe',
+      'description': 'Prestations coupe de cheveux et taille de barbe',
+      'actif': 1,
+    });
+    final idComplet = await db.insert('categorie', {
+      'code': 'COUPE_BARBE_SHAMP',
+      'nom': 'Coupe + Barbe + Shampoing',
+      'description': 'Forfait complet coupe, barbe et shampoing',
+      'actif': 1,
+    });
+
+    final artCountRes = await db.rawQuery('SELECT COUNT(*) as cnt FROM article');
+    final artCount = (artCountRes.first['cnt'] as num?)?.toInt() ?? 0;
+    if (artCount > 0) return;
+
+    final uniteRows = await db.query('unite_mesure', where: "code = 'PREST'", limit: 1);
+    final idUnite = uniteRows.isNotEmpty ? uniteRows.first['id'] as int : 1;
+
+    final prestations = [
+      {
+        'reference': 'PREST-C01',
+        'designation': 'Coupe Classique',
+        'description': 'Coupe aux ciseaux ou tondeuse, finitions soignées',
+        'image_url': 'preset:coupe_classique',
+        'id_categorie': idCoupe,
+        'prix_vente_standard': 10000.0,
+      },
+      {
+        'reference': 'PREST-C02',
+        'designation': 'Coupe Dégradé',
+        'description': 'Dégradé progressif à blanc ou américain',
+        'image_url': 'preset:coupe_degrade',
+        'id_categorie': idCoupe,
+        'prix_vente_standard': 12000.0,
+      },
+      {
+        'reference': 'PREST-C03',
+        'designation': 'Coupe Taper / Afro',
+        'description': 'Taper fade avec contours nets au rasoir',
+        'image_url': 'preset:coupe_taper',
+        'id_categorie': idCoupe,
+        'prix_vente_standard': 15000.0,
+      },
+      {
+        'reference': 'PREST-C04',
+        'designation': 'Coupe Enfant',
+        'description': 'Coupe adaptée pour enfant',
+        'image_url': 'preset:coupe_enfant',
+        'id_categorie': idCoupe,
+        'prix_vente_standard': 8000.0,
+      },
+      {
+        'reference': 'PREST-CB01',
+        'designation': 'Coupe Classique + Barbe',
+        'description': 'Coupe classique et taille de barbe harmonisée',
+        'image_url': 'preset:coupe_barbe_classique',
+        'id_categorie': idCoupeBarbe,
+        'prix_vente_standard': 15000.0,
+      },
+      {
+        'reference': 'PREST-CB02',
+        'designation': 'Dégradé + Barbe Sculptée',
+        'description': 'Dégradé américain et traçage de barbe au coupe-chou',
+        'image_url': 'preset:coupe_barbe_sculptee',
+        'id_categorie': idCoupeBarbe,
+        'prix_vente_standard': 18000.0,
+      },
+      {
+        'reference': 'PREST-CB03',
+        'designation': 'Taille de Barbe & Traçage',
+        'description': 'Entretien et dessin de barbe uniquement',
+        'image_url': 'preset:barbe_simple',
+        'id_categorie': idCoupeBarbe,
+        'prix_vente_standard': 8000.0,
+      },
+      {
+        'reference': 'PREST-CBS01',
+        'designation': 'Forfait Complet Standard',
+        'description': 'Coupe au choix, taille de barbe et shampoing relaxant',
+        'image_url': 'preset:forfait_complet',
+        'id_categorie': idComplet,
+        'prix_vente_standard': 20000.0,
+      },
+      {
+        'reference': 'PREST-CBS02',
+        'designation': 'Forfait VIP + Soin',
+        'description': 'Coupe + Barbe + Shampoing + Serviette chaude et soin',
+        'image_url': 'preset:forfait_vip',
+        'id_categorie': idComplet,
+        'prix_vente_standard': 25000.0,
+      },
+      {
+        'reference': 'PREST-CBS03',
+        'designation': 'Shampoing & Coiffage',
+        'description': 'Lavage, massage crânien et coiffage',
+        'image_url': 'preset:shampoing',
+        'id_categorie': idComplet,
+        'prix_vente_standard': 7000.0,
+      },
+    ];
+
+    for (final p in prestations) {
+      final idArt = await db.insert('article', {
+        'reference': p['reference'],
+        'designation': p['designation'],
+        'description': p['description'],
+        'image_url': p['image_url'],
+        'id_categorie': p['id_categorie'],
+        'id_unite': idUnite,
+        'prix_achat_estime': 0.0,
+        'cout_moyen_unitaire': 0.0,
+        'prix_vente_standard': p['prix_vente_standard'],
+        'taux_tva': 0.0,
+        'seuil_alerte_stock': 0.0,
+        'suivi_stock': 0,
+        'actif': 1,
+      });
+
+      await db.insert('stock_depot', {
+        'id_depot': 1,
+        'id_article': idArt,
+        'quantite_reelle': 0.0,
+        'quantite_reservee': 0.0,
+        'quantite_en_commande': 0.0,
+      });
+    }
   }
 
   Future<void> _createDB(Database db, int version) async {

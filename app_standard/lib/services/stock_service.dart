@@ -121,6 +121,7 @@ class StockService {
     String? codeBarre,
     required String designation,
     String? description,
+    String? imageUrl,
     int? idCategorie,
     int? idUnite,
     double prixAchat = 0.0,
@@ -128,6 +129,7 @@ class StockService {
     double tauxTva = 20.0,
     double seuilAlerte = 5.0,
     double stockInitial = 0.0,
+    bool suiviStock = true,
     int idDepot = 1,
     int? idUtilisateur,
   }) async {
@@ -140,6 +142,7 @@ class StockService {
         'code_barre': codeBarre?.trim().isNotEmpty == true ? codeBarre!.trim() : null,
         'designation': designation.trim(),
         'description': description?.trim(),
+        'image_url': imageUrl?.trim().isNotEmpty == true ? imageUrl!.trim() : null,
         'id_categorie': idCategorie,
         'id_unite': idUnite ?? 1,
         'prix_achat_estime': prixAchat,
@@ -147,7 +150,7 @@ class StockService {
         'prix_vente_standard': prixVente,
         'taux_tva': tauxTva,
         'seuil_alerte_stock': seuilAlerte,
-        'suivi_stock': 1,
+        'suivi_stock': suiviStock ? 1 : 0,
         'actif': 1,
       });
 

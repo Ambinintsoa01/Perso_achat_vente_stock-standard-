@@ -1,4 +1,5 @@
 import 'package:intl/intl.dart';
+import 'package:sqflite/sqflite.dart';
 import '../database/db_helper.dart';
 import '../models/client.dart';
 import '../models/commande_vente.dart';
@@ -78,6 +79,7 @@ class VenteService {
   // Liste des commandes de vente avec filtre obligatoire de date
   Future<List<CommandeVente>> getCommandesVente({
     bool? onlyUnpaid,
+    bool? onlyInProgress,
     DateTime? dateDebut,
     DateTime? dateFin,
   }) async {
@@ -124,8 +126,11 @@ class VenteService {
     final List<Map<String, dynamic>> maps = await db.rawQuery(query, args);
     final list = maps.map((m) => CommandeVente.fromMap(m)).toList();
 
+    if (onlyInProgress == true) {
+      return list.where((c) => c.isEnCours).toList();
+    }
     if (onlyUnpaid == true) {
-      return list.where((c) => !c.estPaye).toList();
+      return list.where((c) => !c.estPaye && !c.isEnCours && !c.isAnnulee).toList();
     }
     return list;
   }
@@ -138,6 +143,7 @@ class VenteService {
         cvl.*,
         a.reference as article_reference,
         a.designation as article_designation,
+        a.image_url as article_image_url,
         u.code as unite_code
       FROM commande_vente_ligne cvl
       JOIN article a ON cvl.id_article = a.id
@@ -211,7 +217,7 @@ class VenteService {
     final firstDayOfMonth = DateFormat('yyyy-MM-01').format(now);
     final lastDayOfMonth = DateFormat('yyyy-MM-dd').format(DateTime(now.year, now.month + 1, 0));
 
-    // Ventes et marges du mois en cours
+    // Ventes et marges du mois en cours (hors commandes en cours ou annulées)
     final resMois = await db.rawQuery('''
       SELECT 
         COALESCE(SUM(montant_ttc), 0.0) as total_ventes,
@@ -219,6 +225,7 @@ class VenteService {
         COUNT(id) as nb_ventes
       FROM commande_vente
       WHERE DATE(date_commande) >= ? AND DATE(date_commande) <= ?
+        AND id_statut NOT IN (1, 3)
     ''', [firstDayOfMonth, lastDayOfMonth]);
 
     final totalVentes = (resMois.first['total_ventes'] as num?)?.toDouble() ?? 0.0;
@@ -268,29 +275,34 @@ class VenteService {
       }
       final idJournal = openJc.first['id'] as int;
 
-      // 1. Vérification de disponibilité des stocks pour chaque article
+      // 1. Vérification de disponibilité des stocks pour chaque article (si suivi_stock = 1)
       double margeBruteTotale = 0.0;
       double totalHt = 0.0;
 
       for (var item in articlesVendus) {
-        final stockRows = await txn.query(
-          'stock_depot',
-          where: 'id_depot = ? AND id_article = ?',
-          whereArgs: [idDepot, item.idArticle],
-        );
+        final articleRows = await txn.query('article', where: 'id = ?', whereArgs: [item.idArticle]);
+        final suiviStock = articleRows.isNotEmpty
+            ? ((articleRows.first['suivi_stock'] as int? ?? 1) == 1)
+            : true;
 
-        final stockActuel = stockRows.isNotEmpty
-            ? (stockRows.first['quantite_reelle'] as num).toDouble()
-            : 0.0;
-
-        if (stockActuel < item.quantite) {
-          throw Exception(
-            'Stock insuffisant pour "${item.designation}". Disponible: ${stockActuel.toStringAsFixed(0)}, Requis: ${item.quantite.toStringAsFixed(0)}',
+        if (suiviStock) {
+          final stockRows = await txn.query(
+            'stock_depot',
+            where: 'id_depot = ? AND id_article = ?',
+            whereArgs: [idDepot, item.idArticle],
           );
+
+          final stockActuel = stockRows.isNotEmpty
+              ? (stockRows.first['quantite_reelle'] as num).toDouble()
+              : 0.0;
+
+          if (stockActuel < item.quantite) {
+            throw Exception(
+              'Stock insuffisant pour "${item.designation}". Disponible: ${stockActuel.toStringAsFixed(0)}, Requis: ${item.quantite.toStringAsFixed(0)}',
+            );
+          }
         }
 
-        // Lecture du CUMP actuel pour le calcul de la marge brute
-        final articleRows = await txn.query('article', where: 'id = ?', whereArgs: [item.idArticle]);
         final cump = articleRows.isNotEmpty
             ? (articleRows.first['cout_moyen_unitaire'] as num?)?.toDouble() ?? 0.0
             : 0.0;
@@ -322,8 +334,7 @@ class VenteService {
 
       // 3. Traitement de chaque ligne :
       // -> Insertion commande_vente_ligne
-      // -> Décrémentation STOCK (stock_depot)
-      // -> Enregistrement MOUVEMENT STOCK (SORTIE_VENTE)
+      // -> Décrémentation STOCK (stock_depot) et MOUVEMENT STOCK si suivi_stock = 1
       for (var item in articlesVendus) {
         await txn.insert('commande_vente_ligne', {
           'id_commande_vente': idCommande,
@@ -335,38 +346,15 @@ class VenteService {
           'montant_ttc': item.montantTotal,
         });
 
-        // Lecture stock avant
-        final stockRows = await txn.query(
-          'stock_depot',
-          where: 'id_depot = ? AND id_article = ?',
-          whereArgs: [idDepot, item.idArticle],
+        await _decrementerStockSiSuivi(
+          txn: txn,
+          idDepot: idDepot,
+          idArticle: item.idArticle,
+          quantite: item.quantite,
+          prixUnitaire: item.prixUnitaire,
+          numCommande: numCommande,
+          idUtilisateur: idUtilisateur,
         );
-
-        final stockAvant = (stockRows.first['quantite_reelle'] as num).toDouble();
-        final stockApres = stockAvant - item.quantite;
-
-        // Mise à jour stock
-        await txn.update(
-          'stock_depot',
-          {'quantite_reelle': stockApres, 'derniere_mise_a_jour': DateTime.now().toIso8601String()},
-          where: 'id_depot = ? AND id_article = ?',
-          whereArgs: [idDepot, item.idArticle],
-        );
-
-        // Enregistrement MOUVEMENT STOCK (SORTIE_VENTE = id 2)
-        await txn.insert('mouvement_stock', {
-          'id_depot': idDepot,
-          'id_article': item.idArticle,
-          'id_type_mouvement': 2, // SORTIE_VENTE
-          'id_utilisateur': idUtilisateur ?? 1,
-          'quantite': item.quantite,
-          'prix_unitaire': item.prixUnitaire,
-          'stock_avant': stockAvant,
-          'stock_apres': stockApres,
-          'reference_document': numCommande,
-          'date_mouvement': DateTime.now().toIso8601String().substring(0, 19).replaceAll('T', ' '),
-          'remarque': 'Vente client $numCommande',
-        });
       }
 
       // 4. Traitement financier :
@@ -550,5 +538,231 @@ class VenteService {
         'notes': notes ?? 'Règlement créance client',
       });
     });
+  }
+
+  /// Helper partagé : décrémente le stock et enregistre le mouvement uniquement si suivi_stock == 1.
+  Future<void> _decrementerStockSiSuivi({
+    required Transaction txn,
+    required int idDepot,
+    required int idArticle,
+    required double quantite,
+    required double prixUnitaire,
+    required String numCommande,
+    int? idUtilisateur,
+  }) async {
+    final articleRows = await txn.query('article', where: 'id = ?', whereArgs: [idArticle]);
+    final suiviStock = articleRows.isNotEmpty
+        ? ((articleRows.first['suivi_stock'] as int? ?? 1) == 1)
+        : true;
+    if (!suiviStock) return;
+
+    final stockRows = await txn.query(
+      'stock_depot',
+      where: 'id_depot = ? AND id_article = ?',
+      whereArgs: [idDepot, idArticle],
+    );
+    final stockAvant = stockRows.isNotEmpty
+        ? (stockRows.first['quantite_reelle'] as num).toDouble()
+        : 0.0;
+    if (stockAvant < quantite) {
+      final nom = articleRows.isNotEmpty ? articleRows.first['designation'] : 'Article #$idArticle';
+      throw Exception('Stock insuffisant pour "$nom". Disponible: ${stockAvant.toStringAsFixed(0)}');
+    }
+    final stockApres = stockAvant - quantite;
+
+    if (stockRows.isNotEmpty) {
+      await txn.update(
+        'stock_depot',
+        {'quantite_reelle': stockApres, 'derniere_mise_a_jour': DateTime.now().toIso8601String()},
+        where: 'id_depot = ? AND id_article = ?',
+        whereArgs: [idDepot, idArticle],
+      );
+    }
+
+    await txn.insert('mouvement_stock', {
+      'id_depot': idDepot,
+      'id_article': idArticle,
+      'id_type_mouvement': 2, // SORTIE_VENTE
+      'id_utilisateur': idUtilisateur ?? 1,
+      'quantite': quantite,
+      'prix_unitaire': prixUnitaire,
+      'stock_avant': stockAvant,
+      'stock_apres': stockApres,
+      'reference_document': numCommande,
+      'date_mouvement': DateTime.now().toIso8601String().substring(0, 19).replaceAll('T', ' '),
+      'remarque': 'Vente client $numCommande',
+    });
+  }
+
+  /// Module Commande (début) : démarre une prestation en cours (statut CREE = 1).
+  Future<int> demarrerPrestation({
+    required int idClient,
+    required List<LigneVenteInput> articles,
+    String? notes,
+    int? idUtilisateur,
+    int idDepot = 1,
+  }) async {
+    if (articles.isEmpty) {
+      throw Exception('Veuillez sélectionner une prestation avant de débuter');
+    }
+
+    final db = await _dbHelper.database;
+    return await db.transaction((txn) async {
+      double totalHt = 0.0;
+      double margeBruteTotale = 0.0;
+
+      for (final item in articles) {
+        final articleRows = await txn.query('article', where: 'id = ?', whereArgs: [item.idArticle]);
+        final suiviStock = articleRows.isNotEmpty
+            ? ((articleRows.first['suivi_stock'] as int? ?? 1) == 1)
+            : true;
+        if (suiviStock) {
+          final stockRows = await txn.query(
+            'stock_depot',
+            where: 'id_depot = ? AND id_article = ?',
+            whereArgs: [idDepot, item.idArticle],
+          );
+          final stockActuel = stockRows.isNotEmpty
+              ? (stockRows.first['quantite_reelle'] as num).toDouble()
+              : 0.0;
+          if (stockActuel < item.quantite) {
+            throw Exception(
+              'Stock insuffisant pour "${item.designation}". Disponible: ${stockActuel.toStringAsFixed(0)}',
+            );
+          }
+        }
+        final cump = articleRows.isNotEmpty
+            ? (articleRows.first['cout_moyen_unitaire'] as num?)?.toDouble() ?? 0.0
+            : 0.0;
+        totalHt += item.montantTotal;
+        margeBruteTotale += (item.montantTotal - (item.quantite * cump));
+      }
+
+      final now = DateTime.now();
+      final numCommande = 'BCV-${now.millisecondsSinceEpoch.toString().substring(7)}';
+      final heureDebut = DateFormat('HH:mm').format(now);
+      final noteFinale = notes != null && notes.trim().isNotEmpty
+          ? 'Début: $heureDebut • ${notes.trim()}'
+          : 'Début: $heureDebut';
+
+      final idCommande = await txn.insert('commande_vente', {
+        'numero_commande': numCommande,
+        'id_client': idClient,
+        'id_depot_source': idDepot,
+        'id_statut': 1, // CREE = Commande débutée / Prestation en cours
+        'id_utilisateur': idUtilisateur ?? 1,
+        'date_commande': now.toIso8601String().substring(0, 10),
+        'montant_ht': totalHt,
+        'montant_tva': 0.0,
+        'montant_ttc': totalHt,
+        'marge_brute': margeBruteTotale,
+        'notes': noteFinale,
+      });
+
+      for (final item in articles) {
+        await txn.insert('commande_vente_ligne', {
+          'id_commande_vente': idCommande,
+          'id_article': item.idArticle,
+          'quantite': item.quantite,
+          'prix_unitaire': item.prixUnitaire,
+          'taux_remise': item.tauxRemise,
+          'montant_ht': item.montantTotal,
+          'montant_ttc': item.montantTotal,
+        });
+      }
+
+      return idCommande;
+    });
+  }
+
+  /// Module Livraison (fin) & Facture : termine la prestation, décrémente les stocks éventuels et génère la facture client.
+  Future<int> terminerPrestation({
+    required int idCommande,
+    int? idUtilisateur,
+  }) async {
+    final db = await _dbHelper.database;
+    return await db.transaction((txn) async {
+      final cmdRows = await txn.query('commande_vente', where: 'id = ?', whereArgs: [idCommande]);
+      if (cmdRows.isEmpty) {
+        throw Exception('Commande introuvable');
+      }
+      final cmd = cmdRows.first;
+      final idStatut = cmd['id_statut'] as int;
+      final idClient = cmd['id_client'] as int;
+      final idDepot = (cmd['id_depot_source'] as int?) ?? 1;
+      final numCommande = cmd['numero_commande'] as String;
+      final totalHt = (cmd['montant_ht'] as num?)?.toDouble() ?? 0.0;
+      final totalTtc = (cmd['montant_ttc'] as num?)?.toDouble() ?? 0.0;
+
+      // Si déjà terminée et facture existante, renvoyer l'id de la facture existante
+      final existingFactures = await txn.query(
+        'facture_client',
+        where: 'id_commande_vente = ?',
+        whereArgs: [idCommande],
+        limit: 1,
+      );
+      if (idStatut != 1 && existingFactures.isNotEmpty) {
+        return existingFactures.first['id'] as int;
+      }
+
+      // Décrémenter stock si nécessaire pour les lignes suivies en stock
+      final lignes = await txn.query(
+        'commande_vente_ligne',
+        where: 'id_commande_vente = ?',
+        whereArgs: [idCommande],
+      );
+      for (final l in lignes) {
+        await _decrementerStockSiSuivi(
+          txn: txn,
+          idDepot: idDepot,
+          idArticle: l['id_article'] as int,
+          quantite: (l['quantite'] as num).toDouble(),
+          prixUnitaire: (l['prix_unitaire'] as num).toDouble(),
+          numCommande: numCommande,
+          idUtilisateur: idUtilisateur,
+        );
+      }
+
+      final now = DateTime.now();
+      final finStr = DateFormat('yyyy-MM-dd HH:mm').format(now);
+      await txn.update(
+        'commande_vente',
+        {
+          'id_statut': 2, // VALIDE = Livraison terminée, en attente d'encaissement
+          'date_livraison_souhaitee': finStr,
+          'updated_at': now.toIso8601String(),
+        },
+        where: 'id = ?',
+        whereArgs: [idCommande],
+      );
+
+      if (existingFactures.isNotEmpty) {
+        return existingFactures.first['id'] as int;
+      }
+
+      final numFacture = 'FC-${now.millisecondsSinceEpoch.toString().substring(7)}';
+      return await txn.insert('facture_client', {
+        'numero_facture': numFacture,
+        'id_client': idClient,
+        'id_commande_vente': idCommande,
+        'id_statut': 2, // VALIDE (non soldée)
+        'date_facture': now.toIso8601String().substring(0, 10),
+        'montant_ht': totalHt,
+        'montant_tva': 0.0,
+        'montant_ttc': totalTtc,
+        'montant_paye': 0.0,
+      });
+    });
+  }
+
+  /// Annuler une prestation en cours avant sa fin
+  Future<void> annulerPrestationEnCours(int idCommande) async {
+    final db = await _dbHelper.database;
+    await db.update(
+      'commande_vente',
+      {'id_statut': 3, 'updated_at': DateTime.now().toIso8601String()},
+      where: 'id = ? AND id_statut = 1',
+      whereArgs: [idCommande],
+    );
   }
 }

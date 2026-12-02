@@ -6,6 +6,7 @@ import '../../../theme/app_theme.dart';
 class CommandeVenteCard extends StatelessWidget {
   final CommandeVente commande;
   final VoidCallback? onEncaisser;
+  final VoidCallback? onTerminerPrestation;
   final VoidCallback? onPrint;
   final VoidCallback? onTap;
 
@@ -13,6 +14,7 @@ class CommandeVenteCard extends StatelessWidget {
     super.key,
     required this.commande,
     this.onEncaisser,
+    this.onTerminerPrestation,
     this.onPrint,
     this.onTap,
   });
@@ -25,9 +27,30 @@ class CommandeVenteCard extends StatelessWidget {
       decimalDigits: 0,
     );
 
+    final isEnCours = commande.isEnCours;
+    final isAnnulee = commande.isAnnulee;
     final estPaye = commande.estPaye;
-    final statusColor = estPaye ? AppTheme.success : AppTheme.danger;
-    final statusBg = estPaye ? AppTheme.successBg : AppTheme.dangerBg;
+
+    final Color statusColor;
+    final Color statusBg;
+    final String statusLabel;
+    if (isEnCours) {
+      statusColor = AppTheme.warning;
+      statusBg = AppTheme.warningBg;
+      statusLabel = 'EN COURS';
+    } else if (isAnnulee) {
+      statusColor = AppTheme.textSecondary;
+      statusBg = const Color(0xFFF3F4F6);
+      statusLabel = 'ANNULÉE';
+    } else if (estPaye) {
+      statusColor = AppTheme.success;
+      statusBg = AppTheme.successBg;
+      statusLabel = 'ENCAISSÉ';
+    } else {
+      statusColor = AppTheme.danger;
+      statusBg = AppTheme.dangerBg;
+      statusLabel = 'CRÉANCE CLIENT';
+    }
 
     return InkWell(
       onTap: onTap,
@@ -39,8 +62,10 @@ class CommandeVenteCard extends StatelessWidget {
           color: Colors.white,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: !estPaye ? AppTheme.danger.withValues(alpha: 0.3) : AppTheme.border,
-            width: !estPaye ? 1.5 : 1.0,
+            color: isEnCours
+                ? AppTheme.warning.withValues(alpha: 0.45)
+                : (!estPaye && !isAnnulee ? AppTheme.danger.withValues(alpha: 0.3) : AppTheme.border),
+            width: (isEnCours || (!estPaye && !isAnnulee)) ? 1.5 : 1.0,
           ),
         ),
         child: Column(
@@ -49,32 +74,42 @@ class CommandeVenteCard extends StatelessWidget {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(8),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF3F4F6),
-                        borderRadius: BorderRadius.circular(10),
+                Expanded(
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: isEnCours ? AppTheme.warningBg : const Color(0xFFF3F4F6),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Icon(
+                          isEnCours ? Icons.content_cut_rounded : Icons.point_of_sale_rounded,
+                          size: 18,
+                          color: isEnCours ? AppTheme.warning : Colors.black87,
+                        ),
                       ),
-                      child: const Icon(Icons.point_of_sale_rounded, size: 18, color: Colors.black87),
-                    ),
-                    const SizedBox(width: 10),
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          commande.numeroCommande,
-                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: AppTheme.textPrimary),
+                      const SizedBox(width: 10),
+                      Flexible(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              commande.numeroCommande,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: AppTheme.textPrimary),
+                            ),
+                            Text(
+                              commande.dateCommande,
+                              style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+                            ),
+                          ],
                         ),
-                        Text(
-                          commande.dateCommande,
-                          style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
-                        ),
-                      ],
-                    ),
-                  ],
+                      ),
+                    ],
+                  ),
                 ),
+                const SizedBox(width: 8),
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -85,7 +120,7 @@ class CommandeVenteCard extends StatelessWidget {
                         borderRadius: BorderRadius.circular(8),
                       ),
                       child: Text(
-                        estPaye ? 'ENCAISSÉ' : 'CRÉANCE CLIENT',
+                        statusLabel,
                         style: TextStyle(
                           fontSize: 10,
                           fontWeight: FontWeight.w800,
@@ -94,7 +129,7 @@ class CommandeVenteCard extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (onPrint != null) ...[
+                    if (onPrint != null && !isEnCours && !isAnnulee) ...[
                       const SizedBox(width: 6),
                       InkWell(
                         onTap: onPrint,
@@ -133,8 +168,12 @@ class CommandeVenteCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        '${commande.lignesCount} article(s) vendu(s)',
+                        isEnCours && commande.notes != null && commande.notes!.isNotEmpty
+                            ? commande.notes!
+                            : '${commande.lignesCount} prestation(s) / article(s)',
                         style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 1,
                       ),
                     ],
                   ),
@@ -154,7 +193,7 @@ class CommandeVenteCard extends StatelessWidget {
                         ),
                       ),
                     ),
-                    if (!estPaye) ...[
+                    if (!estPaye && !isEnCours && !isAnnulee) ...[
                       const SizedBox(height: 2),
                       FittedBox(
                         fit: BoxFit.scaleDown,
@@ -173,8 +212,26 @@ class CommandeVenteCard extends StatelessWidget {
               ],
             ),
 
-            // Bouton Encaisser si impayé
-            if (!estPaye && onEncaisser != null) ...[
+            // Bouton FIN si prestation en cours
+            if (isEnCours && onTerminerPrestation != null) ...[
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  onPressed: onTerminerPrestation,
+                  icon: const Icon(Icons.check_circle_rounded, size: 16),
+                  label: const Text('FIN (TERMINER & ENCAISSER)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.black,
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+              ),
+            ]
+            // Bouton Encaisser si impayé (et terminée)
+            else if (!estPaye && !isAnnulee && onEncaisser != null) ...[
               const SizedBox(height: 12),
               SizedBox(
                 width: double.infinity,

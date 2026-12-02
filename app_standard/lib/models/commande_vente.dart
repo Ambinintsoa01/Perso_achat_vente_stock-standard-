@@ -77,6 +77,10 @@ class CommandeVente {
       numeroFacture: map['numero_facture'] as String?,
     );
   }
+
+  bool get isEnCours => statutCode == 'CREE' || idStatut == 1;
+  bool get isAnnulee => statutCode == 'ANNULE' || idStatut == 3;
+  bool get isPrestationTermineeNonPayee => !isEnCours && !isAnnulee && !estPaye;
 }
 
 class CommandeVenteLigne {
@@ -85,6 +89,7 @@ class CommandeVenteLigne {
   final int idArticle;
   final String? articleReference;
   final String? articleDesignation;
+  final String? articleImageUrl;
   final String? uniteCode;
   final double quantite;
   final double prixUnitaire;
@@ -98,6 +103,7 @@ class CommandeVenteLigne {
     required this.idArticle,
     this.articleReference,
     this.articleDesignation,
+    this.articleImageUrl,
     this.uniteCode,
     required this.quantite,
     required this.prixUnitaire,
@@ -113,6 +119,7 @@ class CommandeVenteLigne {
       idArticle: map['id_article'] as int,
       articleReference: map['article_reference'] as String?,
       articleDesignation: map['article_designation'] as String?,
+      articleImageUrl: map['article_image_url'] as String?,
       uniteCode: map['unite_code'] as String?,
       quantite: (map['quantite'] as num).toDouble(),
       prixUnitaire: (map['prix_unitaire'] as num).toDouble(),

@@ -41,6 +41,7 @@ class _VenteScreenState extends State<VenteScreen> {
   VenteSummary? _summary;
 
   bool _onlyUnpaid = false;
+  bool _onlyInProgress = false;
   DateTime? _dateDebut;
   DateTime? _dateFin;
   bool _isLoading = true;
@@ -57,6 +58,7 @@ class _VenteScreenState extends State<VenteScreen> {
       final summary = await _venteService.getVenteSummary();
       final commandes = await _venteService.getCommandesVente(
         onlyUnpaid: _onlyUnpaid,
+        onlyInProgress: _onlyInProgress,
         dateDebut: _dateDebut,
         dateFin: _dateFin,
       );
@@ -86,6 +88,13 @@ class _VenteScreenState extends State<VenteScreen> {
     Navigator.push(
       context,
       MaterialPageRoute(builder: (context) => const NouvelleVenteScreen()),
+    ).then((_) => _loadData());
+  }
+
+  void _reprendrePrestation(CommandeVente commande) {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (context) => NouvelleVenteScreen(initialCommande: commande)),
     ).then((_) => _loadData());
   }
 
@@ -143,6 +152,11 @@ class _VenteScreenState extends State<VenteScreen> {
                             'Client : ${commande.clientNom ?? "Client Comptoir"} • ${commande.dateCommande}',
                             style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
                           ),
+                          if (commande.numeroFacture != null)
+                            Text(
+                              'Facture : ${commande.numeroFacture}',
+                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppTheme.textSecondary),
+                            ),
                         ],
                       ),
                     ),
@@ -212,39 +226,58 @@ class _VenteScreenState extends State<VenteScreen> {
                   ),
                 ],
                 const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: ElevatedButton.icon(
-                        onPressed: () {
-                          Navigator.pop(context);
-                          _imprimerTicketThermique(commande);
-                        },
-                        icon: const Icon(Icons.receipt_long_rounded, size: 16),
-                        label: const Text('IMPRIMER TICKET THERMIQUE', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.black,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    OutlinedButton.icon(
+                if (commande.isEnCours)
+                  SizedBox(
+                    width: double.infinity,
+                    child: ElevatedButton.icon(
                       onPressed: () {
-                        _partagerPdf(commande);
+                        Navigator.pop(context);
+                        _reprendrePrestation(commande);
                       },
-                      icon: const Icon(Icons.share_rounded, size: 16),
-                      label: const Text('PDF', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.black,
-                        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
+                      icon: const Icon(Icons.check_circle_rounded, size: 16),
+                      label: const Text('FIN (TERMINER & ENCAISSER)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.black,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                       ),
                     ),
-                  ],
-                ),
+                  )
+                else
+                  Row(
+                    children: [
+                      Expanded(
+                        child: ElevatedButton.icon(
+                          onPressed: () {
+                            Navigator.pop(context);
+                            _imprimerTicketThermique(commande);
+                          },
+                          icon: const Icon(Icons.receipt_long_rounded, size: 16),
+                          label: const Text('IMPRIMER TICKET THERMIQUE', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800)),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: Colors.black,
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          _partagerPdf(commande);
+                        },
+                        icon: const Icon(Icons.share_rounded, size: 16),
+                        label: const Text('PDF', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.black,
+                          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 12),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                      ),
+                    ],
+                  ),
               ],
             ),
           ),
@@ -497,34 +530,69 @@ class _VenteScreenState extends State<VenteScreen> {
                     ),
                     const SizedBox(height: 24),
 
-                    // FILTRE ONGLETS (TOUTES LES VENTES vs CRÉANCES SEULEMENT)
-                    Row(
+                    // FILTRE ONGLETS (TOUTES LES VENTES vs EN COURS vs CRÉANCES)
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
                       children: [
                         ChoiceChip(
                           label: const Text('Toutes les ventes'),
-                          selected: !_onlyUnpaid,
+                          selected: !_onlyUnpaid && !_onlyInProgress,
                           selectedColor: Colors.black,
                           labelStyle: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w700,
-                            color: !_onlyUnpaid ? Colors.white : AppTheme.textPrimary,
+                            color: (!_onlyUnpaid && !_onlyInProgress) ? Colors.white : AppTheme.textPrimary,
                           ),
                           backgroundColor: const Color(0xFFF3F4F6),
                           side: BorderSide.none,
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                           onSelected: (selected) {
                             if (selected) {
-                              setState(() => _onlyUnpaid = false);
+                              setState(() {
+                                _onlyUnpaid = false;
+                                _onlyInProgress = false;
+                              });
                               _loadData();
                             }
                           },
                         ),
-                        const SizedBox(width: 8),
                         ChoiceChip(
                           label: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Icon(Icons.pending_actions_rounded, size: 14, color: AppTheme.danger),
+                              Icon(Icons.content_cut_rounded, size: 14, color: _onlyInProgress ? Colors.white : AppTheme.warning),
+                              const SizedBox(width: 4),
+                              Text(
+                                'En cours',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: _onlyInProgress ? Colors.white : AppTheme.warning,
+                                ),
+                              ),
+                            ],
+                          ),
+                          selected: _onlyInProgress,
+                          selectedColor: AppTheme.warning,
+                          backgroundColor: AppTheme.warningBg,
+                          side: BorderSide.none,
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                          onSelected: (selected) {
+                            if (selected) {
+                              setState(() {
+                                _onlyInProgress = true;
+                                _onlyUnpaid = false;
+                              });
+                              _loadData();
+                            }
+                          },
+                        ),
+                        ChoiceChip(
+                          label: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.pending_actions_rounded, size: 14, color: _onlyUnpaid ? Colors.white : AppTheme.danger),
                               const SizedBox(width: 4),
                               Text(
                                 'Créances clients',
@@ -543,7 +611,10 @@ class _VenteScreenState extends State<VenteScreen> {
                           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                           onSelected: (selected) {
                             if (selected) {
-                              setState(() => _onlyUnpaid = true);
+                              setState(() {
+                                _onlyUnpaid = true;
+                                _onlyInProgress = false;
+                              });
                               _loadData();
                             }
                           },
@@ -603,6 +674,7 @@ class _VenteScreenState extends State<VenteScreen> {
                           return CommandeVenteCard(
                             commande: cmd,
                             onTap: () => _afficherDetailsCommande(cmd),
+                            onTerminerPrestation: () => _reprendrePrestation(cmd),
                             onEncaisser: () => _ouvrirEncaissementCreance(cmd),
                             onPrint: () => _imprimerTicketThermique(cmd),
                           );
