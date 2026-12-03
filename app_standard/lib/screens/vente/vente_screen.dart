@@ -149,8 +149,17 @@ class _VenteScreenState extends State<VenteScreen> {
                             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
                           ),
                           Text(
-                            'Client : ${commande.clientNom ?? "Client Comptoir"} • ${commande.dateCommande}',
-                            style: const TextStyle(fontSize: 12, color: AppTheme.textSecondary),
+                            'Client : ${commande.clientNom ?? "Client Comptoir"}',
+                            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppTheme.textPrimary),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Début : ${commande.dateHeureDebutFormatted} • Fin : ${commande.dateHeureFinFormatted}',
+                            style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary),
+                          ),
+                          Text(
+                            'Durée d\'exécution : ${commande.dureeExecutionFormatted}',
+                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: AppTheme.textSecondary),
                           ),
                           if (commande.numeroFacture != null)
                             Text(

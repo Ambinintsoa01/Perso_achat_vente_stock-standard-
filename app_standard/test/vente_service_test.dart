@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:app_standard/database/db_helper.dart';
+import 'package:app_standard/models/commande_vente.dart';
 import 'package:app_standard/services/caisse_service.dart';
 import 'package:app_standard/services/stock_service.dart';
 import 'package:app_standard/services/vente_service.dart';
@@ -281,5 +282,40 @@ void main() {
       throwsA(isA<Exception>()),
       reason: 'Une vente ne doit pas pouvoir être effectuée si aucun journal n\'est ouvert',
     );
+  });
+
+  test('Calcul et formatage de la durée d\'exécution et des horodatages de début/fin', () {
+    final cmdFinie = CommandeVente(
+      id: 1,
+      numeroCommande: 'BCV-001',
+      idClient: 1,
+      idStatut: 2, // VALIDE
+      dateCommande: '2026-03-01',
+      createdAt: '2026-03-01 14:00:00',
+      dateLivraisonSouhaitee: '2026-03-01 15:30:00',
+      montantHt: 10000,
+      montantTva: 0,
+      montantTtc: 10000,
+    );
+
+    expect(cmdFinie.dateHeureDebutFormatted, '01/03/2026 14:00');
+    expect(cmdFinie.dateHeureFinFormatted, '01/03/2026 15:30');
+    expect(cmdFinie.dureeExecutionFormatted, '1h 30min');
+
+    final cmdEnCours = CommandeVente(
+      id: 2,
+      numeroCommande: 'BCV-002',
+      idClient: 1,
+      idStatut: 1, // EN COURS
+      dateCommande: '2026-03-01',
+      createdAt: DateTime.now().subtract(const Duration(minutes: 45)).toIso8601String(),
+      montantHt: 5000,
+      montantTva: 0,
+      montantTtc: 5000,
+    );
+
+    expect(cmdEnCours.isEnCours, isTrue);
+    expect(cmdEnCours.dateHeureFinFormatted, 'En cours...');
+    expect(cmdEnCours.dureeExecutionFormatted, contains('en cours'));
   });
 }

@@ -1,3 +1,5 @@
+import 'package:intl/intl.dart';
+
 class CommandeVente {
   final int id;
   final String numeroCommande;
@@ -10,6 +12,8 @@ class CommandeVente {
   final int? idUtilisateur;
   final String dateCommande;
   final String? dateLivraisonSouhaitee;
+  final String? createdAt;
+  final String? updatedAt;
   final double montantHt;
   final double montantTva;
   final double montantTtc;
@@ -34,6 +38,8 @@ class CommandeVente {
     this.idUtilisateur,
     required this.dateCommande,
     this.dateLivraisonSouhaitee,
+    this.createdAt,
+    this.updatedAt,
     required this.montantHt,
     required this.montantTva,
     required this.montantTtc,
@@ -64,6 +70,8 @@ class CommandeVente {
       idUtilisateur: map['id_utilisateur'] as int?,
       dateCommande: map['date_commande'] as String? ?? '',
       dateLivraisonSouhaitee: map['date_livraison_souhaitee'] as String?,
+      createdAt: map['created_at'] as String?,
+      updatedAt: map['updated_at'] as String?,
       montantHt: (map['montant_ht'] as num?)?.toDouble() ?? 0.0,
       montantTva: (map['montant_tva'] as num?)?.toDouble() ?? 0.0,
       montantTtc: montantTotal,
@@ -81,6 +89,89 @@ class CommandeVente {
   bool get isEnCours => statutCode == 'CREE' || idStatut == 1;
   bool get isAnnulee => statutCode == 'ANNULE' || idStatut == 3;
   bool get isPrestationTermineeNonPayee => !isEnCours && !isAnnulee && !estPaye;
+
+  /// Utilitaire de parsing des dates (support format ISO et SQLite `YYYY-MM-DD HH:mm:ss`)
+  static DateTime? _parseDate(String? str) {
+    if (str == null || str.trim().isEmpty) return null;
+    try {
+      return DateTime.parse(str);
+    } catch (_) {
+      try {
+        final normalized = str.trim().replaceAll(' ', 'T');
+        return DateTime.parse(normalized);
+      } catch (_) {
+        return null;
+      }
+    }
+  }
+
+  /// Date & Heure de début de la vente / prestation
+  DateTime? get dateHeureDebut {
+    final dtCreated = _parseDate(createdAt);
+    if (dtCreated != null) return dtCreated;
+
+    final dtCmd = _parseDate(dateCommande);
+    if (dtCmd != null) return dtCmd;
+
+    return null;
+  }
+
+  /// Date & Heure de fin de la vente / prestation (null si en cours)
+  DateTime? get dateHeureFin {
+    if (isEnCours) return null;
+
+    final dtLiv = _parseDate(dateLivraisonSouhaitee);
+    if (dtLiv != null) return dtLiv;
+
+    final dtUpdated = _parseDate(updatedAt);
+    if (dtUpdated != null) return dtUpdated;
+
+    return null;
+  }
+
+  /// Formatage de la date/heure de début (ex: "01/03/2026 14:30")
+  String get dateHeureDebutFormatted {
+    final dt = dateHeureDebut;
+    if (dt == null) return dateCommande;
+    return DateFormat('dd/MM/yyyy HH:mm').format(dt);
+  }
+
+  /// Formatage de la date/heure de fin (ex: "01/03/2026 15:45" ou "En cours...")
+  String get dateHeureFinFormatted {
+    if (isEnCours) return 'En cours...';
+    final dt = dateHeureFin;
+    if (dt == null) return '-';
+    return DateFormat('dd/MM/yyyy HH:mm').format(dt);
+  }
+
+  /// Calcul et formatage de la durée d'exécution (ex: "45 min", "1h 20min", "2j 3h")
+  String get dureeExecutionFormatted {
+    final debut = dateHeureDebut;
+    if (debut == null) return '-';
+
+    final fin = isEnCours ? DateTime.now() : (dateHeureFin ?? debut);
+    final diff = fin.difference(debut);
+
+    if (diff.isNegative) return '0 min';
+
+    final minutes = diff.inMinutes;
+    final hours = diff.inHours;
+    final days = diff.inDays;
+
+    final String suffix = isEnCours ? ' (en cours)' : '';
+
+    if (days > 0) {
+      final remHours = hours % 24;
+      return '${days}j ${remHours}h$suffix';
+    } else if (hours > 0) {
+      final remMin = minutes % 60;
+      return remMin > 0 ? '${hours}h ${remMin}min$suffix' : '${hours}h$suffix';
+    } else if (minutes > 0) {
+      return '$minutes min$suffix';
+    } else {
+      return '< 1 min$suffix';
+    }
+  }
 }
 
 class CommandeVenteLigne {

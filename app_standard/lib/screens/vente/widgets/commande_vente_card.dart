@@ -212,6 +212,46 @@ class CommandeVenteCard extends StatelessWidget {
               ],
             ),
 
+            // Section Horodatage (Début, Fin) & Durée d'exécution
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF9FAFB),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: const Color(0xFFF3F4F6)),
+              ),
+              child: Row(
+                children: [
+                  const Icon(Icons.access_time_rounded, size: 13, color: AppTheme.textSecondary),
+                  const SizedBox(width: 6),
+                  // Expanded(
+                    // child: Text(
+                      // 'Début : ${commande.dateHeureDebutFormatted}  •  Fin : ${commande.dateHeureFinFormatted}',
+                      // style: const TextStyle(fontSize: 11, color: AppTheme.textSecondary, fontWeight: FontWeight.w500),
+                      // overflow: TextOverflow.ellipsis,
+                    // ),
+                  // ),
+                  const SizedBox(width: 4),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: isEnCours ? AppTheme.warningBg : const Color(0xFFE5E7EB),
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      '⏱️ ${commande.dureeExecutionFormatted}',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        color: isEnCours ? AppTheme.warning : AppTheme.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
             // Bouton FIN si prestation en cours
             if (isEnCours && onTerminerPrestation != null) ...[
               const SizedBox(height: 12),
