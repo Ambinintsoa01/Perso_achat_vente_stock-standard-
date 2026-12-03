@@ -59,21 +59,21 @@ dev_dependencies:
 flutter_launcher_icons:
   android: "launcher_icon"
   ios: true
-  image_path: "assets/icon/5324ae7be6a2d856d2235e263a93a07f.jpg"
+  image_path: "assets/icon/julien_icon.jpg"
   min_sdk_android: 21
   web:
     generate: true
-    image_path: "assets/icon/5324ae7be6a2d856d2235e263a93a07f.jpg"
+    image_path: "assets/icon/julien_icon.jpg"
   windows:
     generate: true
-    image_path: "assets/icon/5324ae7be6a2d856d2235e263a93a07f.jpg"
+    image_path: "assets/icon/julien_icon.jpg"
     icon_size: 48
   macos:
     generate: true
-    image_path: "assets/icon/5324ae7be6a2d856d2235e263a93a07f.jpg"
+    image_path: "assets/icon/julien_icon.jpg"
   linux:
     generate: true
-    image_path: "assets/icon/5324ae7be6a2d856d2235e263a93a07f.jpg"
+    image_path: "assets/icon/julien_icon.jpg"
 
 # For information on the generic Dart part of this file, see the
 # following page: https://dart.dev/tools/pub/pubspec
